@@ -238,21 +238,8 @@ pub(super) fn tree_with_progress(
     stop: Option<&Cancellation>,
     on_done: Option<&(dyn Fn(usize, usize) + Sync)>,
 ) -> Result<Option<([u8; 32], usize)>, String> {
-    let device = match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() && plain_file(&meta) => {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                meta.dev()
-            }
-            #[cfg(not(unix))]
-            {
-                0
-            }
-        }
-        Ok(_) => return Err(at(path, io::ErrorKind::InvalidData.into())),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(at(path, e)),
+    let Some(device) = root_device(path)? else {
+        return Ok(None);
     };
     let mut files = Vec::new();
     let root = directory(path, 0, device, resources, stop, &mut files)?;
@@ -262,9 +249,75 @@ pub(super) fn tree_with_progress(
         stop,
         on_done,
         || vec![0u8; 64 * 1024],
-        |buffer, file| digest_open(file, buffer),
+        |buffer, (file, _)| digest_open(file, buffer),
     )?;
     Ok(Some((fold(&root, &digests), files.len())))
+}
+
+/// What the same walk as [`tree`] sees without reading a file: every name, and each file's
+/// size, write time and identity, folded in the tree's order. Equal listings of one folder mean
+/// no file was written, added, removed or replaced in between. On Unix even a write that puts
+/// the write time back moves `ctime`; Windows has no such time in `std`, so there a write that
+/// keeps both the size and the write time goes unseen.
+pub(super) fn listing(
+    path: &Path,
+    resources: bool,
+    stop: Option<&Cancellation>,
+) -> Result<Option<([u8; 32], usize)>, String> {
+    let Some(device) = root_device(path)? else {
+        return Ok(None);
+    };
+    let mut files = Vec::new();
+    let root = directory(path, 0, device, resources, stop, &mut files)?;
+    let stamps = files
+        .iter()
+        .map(|(file, meta)| stamp(meta).map_err(|error| at(file, error)))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some((fold(&root, &stamps), files.len())))
+}
+
+fn stamp(meta: &fs::Metadata) -> io::Result<[u8; 32]> {
+    let written = meta
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?;
+    let mut hash = Sha256::new();
+    hash.update(meta.len().to_le_bytes());
+    hash.update(written.as_nanos().to_le_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        hash.update(meta.ino().to_le_bytes());
+        hash.update(meta.ctime().to_le_bytes());
+        hash.update(meta.ctime_nsec().to_le_bytes());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        hash.update(meta.creation_time().to_le_bytes());
+        hash.update(meta.file_attributes().to_le_bytes());
+    }
+    Ok(hash.finalize().into())
+}
+
+/// The device a tree's walk must stay on, or `None` when the tree is missing.
+fn root_device(path: &Path) -> Result<Option<u64>, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() && plain_file(&meta) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                Ok(Some(meta.dev()))
+            }
+            #[cfg(not(unix))]
+            {
+                Ok(Some(0))
+            }
+        }
+        Ok(_) => Err(at(path, io::ErrorKind::InvalidData.into())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(at(path, e)),
+    }
 }
 
 fn directory(
@@ -273,7 +326,7 @@ fn directory(
     _device: u64,
     resources: bool,
     stop: Option<&Cancellation>,
-    files: &mut Vec<PathBuf>,
+    files: &mut Vec<(PathBuf, fs::Metadata)>,
 ) -> Result<Vec<(std::ffi::OsString, Node)>, String> {
     if depth > 64 {
         return Err(at(path, io::ErrorKind::InvalidData.into()));
@@ -309,7 +362,7 @@ fn directory(
                 files,
             )?)
         } else if meta.is_file() {
-            files.push(entry_path);
+            files.push((entry_path, meta));
             Node::File(files.len() - 1)
         } else {
             return Err(at(&entry_path, io::ErrorKind::InvalidData.into()));

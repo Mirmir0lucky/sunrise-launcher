@@ -16,6 +16,18 @@ use std::{
 const ROOT: &str = "launcher-prepared";
 const EVIDENCE: &str = "data-file.json";
 const CURRENT: &str = "current.json";
+/// Beside a snapshot's `resources`: the listing a full hash last proved it under.
+const CHECKED: &str = "checked.json";
+
+/// A full hash proved the snapshot `primary` while its files listed as `listing`
+/// ([`artifact::listing`]). A Play that finds the same listing trusts it without reading the
+/// 28k files again (#701); anything else hashes them as before.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Checked {
+    primary: [u8; 32],
+    listing: [u8; 32],
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,6 +58,8 @@ impl PreparedResources {
 thread_local! {
     /// Full prepared-file verifications requested on this thread. Tests take it with `Cell::take`.
     pub(crate) static FULL_VERIFICATIONS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Of those, the ones that read every file because no matching listing was saved.
+    pub(crate) static CONTENT_HASHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 impl Resources {
@@ -234,10 +248,14 @@ impl Resources {
     }
 
     pub(super) fn verify(&self, base: &str) -> Result<(), String> {
+        self.verify_at(&backend::version_dir(base))
+    }
+
+    fn verify_at(&self, root: &Path) -> Result<(), String> {
         #[cfg(test)]
         FULL_VERIFICATIONS.with(|count| count.set(count.get() + 1));
-        let root = backend::version_dir(base);
-        let path = self.path(base);
+        let root = root.to_owned();
+        let path = self.path_at(&root);
         for dir in [
             &root,
             &root.join(".local"),
@@ -247,6 +265,28 @@ impl Resources {
             require_dir(dir).map_err(|_| setup_error())?;
         }
         launcher_log::play_detail(crate::i18n::tr("Checking the game files"));
+        let checked = path.parent().expect("snapshot parent").join(CHECKED);
+        // A listing that can't be read only costs this check its shortcut.
+        let before = artifact::listing(&path, true, None).ok().flatten();
+        if let Some((listing, files)) = before {
+            let saved = optional_bytes(&checked)
+                .ok()
+                .flatten()
+                .and_then(|bytes| serde_json::from_slice::<Checked>(&bytes).ok());
+            if saved
+                == Some(Checked {
+                    primary: self.primary,
+                    listing,
+                })
+            {
+                launcher_log::step("Verifying game files").done(format!(
+                    "unchanged since the last full check: {files} files"
+                ));
+                return Ok(());
+            }
+        }
+        #[cfg(test)]
+        CONTENT_HASHES.with(|count| count.set(count.get() + 1));
         let meter = launcher_log::PlayMeter::new(|done, total| {
             crate::i18n::trf(
                 "Checking the game files: {done} of {total}",
@@ -272,6 +312,20 @@ impl Resources {
         })?;
         if actual != Some(self.primary) {
             return Err(setup_error());
+        }
+        // Save the listing only if no file changed while it was hashed: then the hash proved
+        // exactly the files that listing describes.
+        if let Some((listing, _)) = before.filter(|before| {
+            artifact::listing(&path, true, None).is_ok_and(|after| after.as_ref() == Some(before))
+        }) {
+            let proved = Checked {
+                primary: self.primary,
+                listing,
+            };
+            // Unsaved, the next check hashes again; that is all it costs.
+            if let Err(error) = write_receipt(&checked, &proved) {
+                eprintln!("{error}");
+            }
         }
         Ok(())
     }
@@ -732,6 +786,8 @@ fn pack_data_cache(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod checked;
 
     /// A data-file reply whose error message names a local path: the seal's step logs only the
     /// kind of failure, and nothing of the message reaches the log (review of #615).
