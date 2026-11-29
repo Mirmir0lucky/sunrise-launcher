@@ -471,7 +471,9 @@ impl Edit<'_> {
         let (mut active, stage) = match self.basis {
             Basis::Pending(_) => return Err(unsettled!()),
             Basis::Active(old, stage) => {
-                old.verify_artifacts()?;
+                // `active.verify_artifacts()` at cutoff below hashes the inherited resources
+                // under this same lock; only check binaries here before `Active::capture`.
+                old.verify_binaries()?;
                 let active = Active::capture(
                     old.base(),
                     &proof.tag,

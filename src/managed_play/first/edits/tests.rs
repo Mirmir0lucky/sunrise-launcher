@@ -173,3 +173,116 @@ impl Drop for Authorization<'_> {
             .set(profile_txn::references(self.home).is_ok_and(|refs| refs.after.is_none()));
     }
 }
+
+#[test]
+fn active_edit_publish_verifies_resources_once_at_cutoff_and_still_refuses_damage() {
+    use crate::managed_play::FULL_VERIFICATIONS;
+    const CASE: &str = "managed_play::first::edits::tests::active_edit_publish_verifies_resources_once_at_cutoff_and_still_refuses_damage";
+    const FIXTURE: &str = "SUNRISE_EDIT_DEDUP_VERIFY_FIXTURE";
+    if std::env::var_os(FIXTURE).is_none() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = backend::plain(temp.path().canonicalize().unwrap());
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", CASE, "--nocapture"])
+            .env(FIXTURE, "1")
+            .env("SUNRISE_HOME", root.join("game"))
+            .env("SUNRISE_LAUNCHER_HOME", root.join("launcher"))
+            .env("SUNRISE_LAUNCHER_LOCATION_FILE", root.join("location"))
+            .env("SUNRISE_NO_KEYCHAIN", "1")
+            .env("XDG_CONFIG_HOME", root.join("config"))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success()
+                && stdout
+                    .lines()
+                    .any(|line| line.starts_with("test result: ok. 1 passed;")),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    const BASE: &str = "v0.1.7";
+    let home = backend::game_home();
+    fs::create_dir_all(&home).unwrap();
+    let version = backend::version_dir(BASE);
+    let resources = backend::resources(BASE);
+    fs::create_dir_all(&resources).unwrap();
+    fs::write(resources.join("sunrise-resources.json"), b"{}").unwrap();
+    fs::write(resources.join("fixture-blob.bin"), b"original bytes").unwrap();
+    fs::write(version.join(".installed"), []).unwrap();
+    fs::write(version.join(backend::CLIENT), b"local fixture client").unwrap();
+
+    let mut profile = Profile::open(&home, None).unwrap();
+    let cancellation = native_mods::Cancellation::default();
+    let old = profile
+        .begin_first(|| FirstBuild::installed(BASE), |_| {})
+        .unwrap()
+        .commit(BASE, &cancellation)
+        .unwrap();
+    let manifest_name = sunrise_launcher_smod::index::browser_state::MANIFEST;
+
+    // Intact Basis::Active edit: 1 verify in begin_edit, 0 in prove, 1 in publish_install (at cutoff).
+    FULL_VERIFICATIONS.take();
+    let edit = profile
+        .begin_edit(|| panic!("must use active base"), |_| {})
+        .unwrap();
+    assert_eq!(FULL_VERIFICATIONS.take(), 1);
+    let candidate = edit.candidate().unwrap();
+    fs::write(candidate.path().join(manifest_name), br#"{"entries":[]}"#).unwrap();
+    let proof = edit
+        .prove(
+            candidate.path(),
+            native_mods::Profile::Optimized,
+            &cancellation,
+            |_| {},
+            None,
+        )
+        .unwrap();
+    assert_eq!(FULL_VERIFICATIONS.take(), 0);
+    let updated = edit
+        .publish_install(proof, &cancellation, &BTreeSet::new(), || Ok(()))
+        .unwrap();
+    assert_eq!(FULL_VERIFICATIONS.take(), 1);
+    assert_eq!(updated.generation(), old.generation() + 1);
+    assert_eq!(
+        fs::read(home.join(manifest_name)).unwrap(),
+        br#"{"entries":[]}"#
+    );
+
+    // Damage introduced between begin_edit and publish_install is still refused at cutoff.
+    FULL_VERIFICATIONS.take();
+    let edit = profile
+        .begin_edit(|| panic!("must use active base"), |_| {})
+        .unwrap();
+    assert_eq!(FULL_VERIFICATIONS.take(), 1);
+    let candidate = edit.candidate().unwrap();
+    fs::write(candidate.path().join(manifest_name), br#"{"entries": []}"#).unwrap();
+    let proof = edit
+        .prove(
+            candidate.path(),
+            native_mods::Profile::Optimized,
+            &cancellation,
+            |_| {},
+            None,
+        )
+        .unwrap();
+    fs::write(
+        updated.resource_path().join("fixture-blob.bin"),
+        b"damaged between begin_edit and publish",
+    )
+    .unwrap();
+    FULL_VERIFICATIONS.take();
+    let error = edit
+        .publish_install(proof, &cancellation, &BTreeSet::new(), || Ok(()))
+        .unwrap_err();
+    assert!(error.contains("managed_play/resources.rs:"), "{error}");
+    assert_eq!(FULL_VERIFICATIONS.take(), 1);
+    assert_eq!(profile.active().unwrap().as_ref(), Some(&updated));
+    assert_eq!(
+        fs::read(home.join(manifest_name)).unwrap(),
+        br#"{"entries":[]}"#
+    );
+}
