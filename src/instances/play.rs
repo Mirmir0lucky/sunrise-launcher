@@ -62,8 +62,8 @@ pub fn play_time(played: Duration) -> String {
 }
 
 /// Turns the game's command into this instance: its own game folder, and a pack's mods. The
-/// player's answers that hold everywhere follow it in: data collection and No AI as the
-/// launcher has them, and options.txt and the offline name when it has none yet.
+/// player's answers that hold everywhere follow it in: data collection as the
+/// launcher has it, and options.txt and the offline name when it has none yet.
 pub fn apply(cmd: &mut Command, instance: &Instance) -> Result<(), String> {
     match instance.kind {
         Kind::Default => return Ok(()),
@@ -90,9 +90,5 @@ pub(super) fn follow_player(game_home: &Path, home: &Path) {
         let to = sunrise_launcher_telemetry::consent::Consent::path(home);
         let _ = fs::create_dir_all(to.parent().unwrap());
         let _ = fs::copy(consent, to);
-    }
-    let no_ai = crate::no_ai::is_on(game_home);
-    if crate::no_ai::is_on(home) != no_ai {
-        let _ = crate::no_ai::set(home, no_ai);
     }
 }

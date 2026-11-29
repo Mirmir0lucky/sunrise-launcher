@@ -331,12 +331,12 @@ enum Cmd {
         #[command(subcommand)]
         action: Option<ServersCmd>,
     },
-    /// Serve the Model Context Protocol on stdin and stdout, for AI agents (refused while No AI
-    /// is on)
+    /// Serve the Model Context Protocol on stdin and stdout, for AI agents (refused while the
+    /// launcher MCP server is off)
     Mcp,
-    /// Show or set No AI: on hides and turns off every AI feature (the companion, agent control,
-    /// sunrise-ctl and both MCP servers); off, the default, makes them available
-    NoAi {
+    /// Show or set whether the launcher's own MCP server (`sunrise-launcher mcp`) is on or off;
+    /// on by default. In-game agent control is switched separately in Sunrise Extras
+    LauncherMcp {
         /// Omit to show the current state
         #[arg(value_parser = ["on", "off"])]
         state: Option<String>,
@@ -355,16 +355,20 @@ pub fn command() -> clap::Command {
     <Cli as clap::CommandFactory>::command()
 }
 
-/// The commands that exist for AI agents: hidden and refused while No AI is on. Every other
-/// command stays: the launcher, packagers and scripts need them, and none drives the game.
+/// The commands that exist for AI agents: hidden and refused while the launcher MCP server is off.
+/// Every other command stays: the launcher, packagers and scripts need them, and none drives the
+/// game.
 pub const AI_COMMANDS: [&str; 1] = ["mcp"];
 
 /// Runs a subcommand and returns the exit code, or None when the window should open.
 pub fn run() -> Option<i32> {
     use clap::FromArgMatches;
-    let no_ai = backend::no_ai();
+    if sunrise_launcher::data_location::startup_error().is_none() {
+        backend::migrate_legacy_no_ai();
+    }
+    let mcp_enabled = backend::launcher_mcp_enabled();
     let mut definition = command();
-    if no_ai {
+    if !mcp_enabled {
         // Hidden from the help too; a call still gets the refusal below.
         for name in AI_COMMANDS {
             definition = definition.mut_subcommand(name, |c| c.hide(true));
@@ -373,7 +377,7 @@ pub fn run() -> Option<i32> {
     let cli = Cli::from_arg_matches(&definition.get_matches()).unwrap_or_else(|e| e.exit());
     let command = cli.command?;
     let result = match command {
-        Cmd::Mcp if no_ai => Err(sunrise_launcher::no_ai::REFUSAL.into()),
+        Cmd::Mcp if !mcp_enabled => Err(sunrise_launcher::no_ai::REFUSAL.into()),
         Cmd::Mcp => crate::mcp::serve().map(|()| 0).map_err(Error::from),
         command => {
             let result = execute(command, cli.json);
@@ -487,7 +491,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<i32, Error> {
         Cmd::Data { action } => data(action.unwrap_or(DataCmd::Status), as_json)?,
         Cmd::Benchmark { repeats } => about::benchmark(repeats, as_json)?,
         Cmd::Links => about::links(as_json),
-        Cmd::NoAi { state } => settings::no_ai(state, as_json)?,
+        Cmd::LauncherMcp { state } => settings::launcher_mcp(state, as_json)?,
         Cmd::Settings { key, value } => settings::show(key, value, as_json)?,
         Cmd::GameArgs { args } => settings::game_args(args, as_json)?,
         Cmd::ShareLog { instance } => logs::share(instance, as_json)?,

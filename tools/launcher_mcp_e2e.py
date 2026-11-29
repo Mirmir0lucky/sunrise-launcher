@@ -7,9 +7,9 @@ client then talks to `sunrise-launcher mcp` alone. It first plays a game started
 Agent Control on, and a game on the launcher's own endpoint wins over it. Then every CLI command is
 listed as a tool of the same name (versions, settings, mods_search...), a destructive one needs confirm,
 the game tools are listed, a call before the game runs says to start it, play starts it under control, and
-game_wait_ready, game_state, game_ui and game_screenshot play it until game_quit. Then No AI is turned on with
-`sunrise-launcher no-ai on`: `sunrise-launcher mcp` refuses to start, and a session already running
-refuses its next call.
+game_wait_ready, game_state, game_ui and game_screenshot play it until game_quit. Then the launcher MCP
+server is turned off with `sunrise-launcher launcher-mcp off`: `sunrise-launcher mcp` refuses to start,
+and a session already running refuses its next call.
 
     python3 tools/launcher_mcp_e2e.py --bin-dir target/fast --launcher launcher/target/debug/sunrise-launcher
 
@@ -78,7 +78,7 @@ def scenario(m, out):
                  'account_list', 'game_args', 'game_state', 'game_ui', 'game_click',
                  'game_screenshot']:
         assert name in tools, f'{name} missing from {sorted(tools)}'
-    for name in ['game_launch', 'mcp', 'no_ai']:
+    for name in ['game_launch', 'mcp', 'launcher_mcp']:
         assert name not in tools, f'{name} is a tool'
 
     # Generated from the CLI: the same command, its JSON output.
@@ -165,35 +165,34 @@ def window_game_scenario(m, client, resources, work):
     return {'window_game': 'reached'}
 
 
-REFUSAL = "AI features are off: turn off No AI in the launcher's settings"
+REFUSAL = "Launcher MCP server is off: turn on Launcher MCP server in the launcher's settings"
 
 
-def no_ai_scenario(launcher, env, home):
+def launcher_mcp_scenario(launcher, env):
     run = lambda *a: subprocess.run([str(launcher), *a], env=env, input='', capture_output=True, text=True,
                                     timeout=60)
-    assert json.loads(run('no-ai', '--json').stdout) == {'no_ai': False}
+    assert json.loads(run('launcher-mcp', '--json').stdout) == {'launcher_mcp': True}
     m = Mcp(launcher, env)
     m.rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {},
                          'clientInfo': {'name': 'launcher_mcp_e2e', 'version': '1'}})
-    r = run('no-ai', 'on')
+    r = run('launcher-mcp', 'off')
     assert r.returncode == 0, r
-    assert 'noAi:true' in (home / 'sunrise-extras.txt').read_text()
     try:
         m.call('links')
-        raise AssertionError('links ran under No AI')
+        raise AssertionError('links ran while launcher MCP server was off')
     except Failed as e:
         assert REFUSAL in str(e), e
     m.close()
     for command in ('mcp',):
         r = run(command)
-        print(f'[launcher-mcp] {command} under No AI -> exit {r.returncode}: {r.stderr.strip()}')
+        print(f'[launcher-mcp] {command} while launcher MCP off -> exit {r.returncode}: {r.stderr.strip()}')
         assert r.returncode == 1 and r.stderr.strip() == f'error: {REFUSAL}', r
     assert ' mcp ' not in run('--help').stdout
     # What the launcher needs keeps working.
     assert run('versions', '--installed', '--json').returncode == 0
-    assert run('no-ai', 'off').returncode == 0
-    assert json.loads(run('no-ai', '--json').stdout) == {'no_ai': False}
-    return {'no_ai': 'refused'}
+    assert run('launcher-mcp', 'on').returncode == 0
+    assert json.loads(run('launcher-mcp', '--json').stdout) == {'launcher_mcp': True}
+    return {'launcher_mcp': 'refused'}
 
 
 def main():
@@ -226,7 +225,7 @@ def main():
     try:
         summary = window_game_scenario(m, bins / ('sunrise-client' + suffix), resources, work)
         summary.update(scenario(m, out))
-        summary.update(no_ai_scenario(Path(args.launcher).resolve(), env, work / 'home'))
+        summary.update(launcher_mcp_scenario(Path(args.launcher).resolve(), env))
         print(f'[launcher-mcp] PASS: {summary}')
         ok = True
     except (Failed, AssertionError, KeyError, json.JSONDecodeError) as e:

@@ -163,17 +163,17 @@ pub(super) fn game_args(args: Option<String>, as_json: bool) -> Result<(), Error
     Ok(())
 }
 
-pub(super) fn no_ai(state: Option<String>, as_json: bool) -> Result<(), Error> {
+pub(super) fn launcher_mcp(state: Option<String>, as_json: bool) -> Result<(), Error> {
     if let Some(state) = state {
-        backend::set_no_ai(state == "on")?;
+        backend::set_launcher_mcp(state == "on")?;
     }
-    let on = backend::no_ai();
+    let on = backend::launcher_mcp_enabled();
     if as_json {
-        json(serde_json::json!({ "no_ai": on }));
+        json(serde_json::json!({ "launcher_mcp": on }));
     } else if on {
-        println!("No AI is on: every AI feature is hidden and off.");
+        println!("Launcher MCP server is on: sunrise-launcher mcp is available.");
     } else {
-        println!("No AI is off: AI features are available.");
+        println!("Launcher MCP server is off: sunrise-launcher mcp is hidden and refuses.");
     }
     Ok(())
 }

@@ -6,13 +6,13 @@
 use clap::{ArgAction, Command};
 use serde_json::{json, Map, Value};
 
-/// CLI commands that are not generated tools: the MCP server itself; No AI, the player's switch
-/// and never an agent's; trusting native mods' code, the player's decision too; the ones
+/// CLI commands that are not generated tools: the MCP server itself; `launcher-mcp`, the player's
+/// switch and never an agent's; trusting native mods' code, the player's decision too; the ones
 /// mcp.rs runs in the session; and the game's session handoff, a file holding a token.
 const NOT_TOOLS: &[&str] = &[
     "mcp",
     "completions",
-    "no-ai",
+    "launcher-mcp",
     "native-build",
     "switch",
     // It installs a program nothing signed: the player's decision.
@@ -289,7 +289,7 @@ The tools that change the player's things for good need `confirm: true`. \
 The tools that send something or reach other people say \"only when the player asks\". \
 The game's own tools, `game_*`, are in [sunrise-ctl-commands.md](https://github.com/sunrise-org/sunrise/blob/main/docs/sunrise-ctl-commands.md). \
 For unsigned developer installations only, `SUNRISE_LAUNCHER_DEVELOPER_OFFLINE=1` enables account-free Play. Only the exact value `1` enables it. The installed base must have persisted developer provenance, and the selected game must advertise `--developer-single-player` through `--launch-api`; older games must be rebuilt and reinstalled. Signed Stable, Nightly and Dev builds and their native descendants keep the account check. This mode supplies no session, blocks normal external connections and LAN hosting, and preserves managed launch leases, instance settings and unsigned labels. It is not a sandbox for native mods. If direct execution reports unregistered cache directories, use Sunrise Launcher Play from the same launcher data directory with the intended instance and installed version (`sunrise-launcher switch <tag> --profile <instance>`, then `sunrise-launcher play --instance <instance>`).\n\n\
-With No AI on, `mcp` is hidden and refuses; every other command stays. See [agent-control.md](https://github.com/sunrise-org/sunrise/blob/main/docs/agent-control.md#no-ai).\n\n",
+With the launcher MCP server off (`sunrise-launcher launcher-mcp off`), `mcp` is hidden and refuses; every other command stays. In-game agent control is switched separately in Sunrise Extras.\n\n",
     );
     let mut rows = Vec::new();
     collect(&crate::cli::command(), &mut Vec::new(), &mut rows);
@@ -421,7 +421,7 @@ mod tests {
         }
         for not in [
             "mcp",
-            "no_ai",
+            "launcher_mcp",
             "play",
             "switch",
             "instance_version",

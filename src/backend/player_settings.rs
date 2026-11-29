@@ -235,9 +235,18 @@ pub struct Settings {
     /// The player has answered the one-time Horizon data import offer ("Import" or "Not now").
     #[serde(default)]
     pub horizon_import_prompted: bool,
+    /// Whether the launcher's own MCP server (`sunrise-launcher mcp`) is enabled. Unset means on;
+    /// in-game agent control is switched separately as the `sunrise_agent` built-in in Sunrise Extras.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher_mcp: Option<bool>,
 }
 
 impl Settings {
+    /// Whether the launcher's own MCP server is enabled: on unless the player turned it off.
+    pub fn launcher_mcp_enabled(&self) -> bool {
+        self.launcher_mcp.unwrap_or(true)
+    }
+
     /// The saved panel opacity override. `None` keeps the theme's default paint.
     pub fn panel_opacity(&self) -> Option<u8> {
         self.panel_opacity

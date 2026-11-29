@@ -4,7 +4,7 @@
 
 Every command of `sunrise-launcher`, and the tool `sunrise-launcher mcp` offers for it. A tool's arguments are the command's, in snake_case. A tool runs the command with `--json` and returns what it printed. The tools that change the player's things for good need `confirm: true`. The tools that send something or reach other people say "only when the player asks". The game's own tools, `game_*`, are in [sunrise-ctl-commands.md](https://github.com/sunrise-org/sunrise/blob/main/docs/sunrise-ctl-commands.md). For unsigned developer installations only, `SUNRISE_LAUNCHER_DEVELOPER_OFFLINE=1` enables account-free Play. Only the exact value `1` enables it. The installed base must have persisted developer provenance, and the selected game must advertise `--developer-single-player` through `--launch-api`; older games must be rebuilt and reinstalled. Signed Stable, Nightly and Dev builds and their native descendants keep the account check. This mode supplies no session, blocks normal external connections and LAN hosting, and preserves managed launch leases, instance settings and unsigned labels. It is not a sandbox for native mods. If direct execution reports unregistered cache directories, use Sunrise Launcher Play from the same launcher data directory with the intended instance and installed version (`sunrise-launcher switch <tag> --profile <instance>`, then `sunrise-launcher play --instance <instance>`).
 
-With No AI on, `mcp` is hidden and refuses; every other command stays. See [agent-control.md](https://github.com/sunrise-org/sunrise/blob/main/docs/agent-control.md#no-ai).
+With the launcher MCP server off (`sunrise-launcher launcher-mcp off`), `mcp` is hidden and refuses; every other command stays. In-game agent control is switched separately in Sunrise Extras.
 
 ## `sunrise-launcher completions`
 
@@ -980,17 +980,17 @@ MCP: `servers_forget`, needs `confirm: true`.
 
 ## `sunrise-launcher mcp`
 
-Serve the Model Context Protocol on stdin and stdout, for AI agents (refused while No AI is on).
+Serve the Model Context Protocol on stdin and stdout, for AI agents (refused while the launcher MCP server is off).
 
     sunrise-launcher mcp
 
 MCP: none: this command is the MCP server.
 
-## `sunrise-launcher no-ai`
+## `sunrise-launcher launcher-mcp`
 
-Show or set No AI: on hides and turns off every AI feature (the companion, agent control, sunrise-ctl and both MCP servers); off, the default, makes them available.
+Show or set whether the launcher's own MCP server (`sunrise-launcher mcp`) is on or off; on by default. In-game agent control is switched separately in Sunrise Extras.
 
-    sunrise-launcher no-ai [STATE]
+    sunrise-launcher launcher-mcp [STATE]
 
 - `STATE` (on, off): Omit to show the current state
 

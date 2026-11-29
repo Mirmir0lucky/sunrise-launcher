@@ -42,7 +42,7 @@ fn settings_json_with_paths(
         "reduced_graphics": s.reduced_graphics(),
         "themes_dir": themes.display().to_string(),
         "background": background.map(|kept| kept.display().to_string()),
-        "no_ai": backend::no_ai(),
+        "launcher_mcp": s.launcher_mcp_enabled(),
     })
 }
 

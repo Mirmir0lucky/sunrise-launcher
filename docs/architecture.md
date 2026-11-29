@@ -34,7 +34,7 @@ Names in this table are relative to [`src/`](../src/). The binary and the shared
 | CLI and MCP | `cli.rs`, `cli_tools.rs`, `console.rs`, `mcp.rs`, `game_tools.rs` | Parse and run commands, attach terminal streams, generate MCP tools, and bridge to game control. |
 | Utilities | `code_box.rs`, `cull.rs`, `line_edit.rs`, `markdown.rs`, `scrollbar.rs`, `selectable.rs`, `slider.rs`, `sticky.rs` | Supply reusable text, list, and input behavior. |
 | Utilities | `i18n.rs`, `net.rs`, `proxy.rs`, `desktop.rs`, `desktop_seams.rs`, `zip_intake.rs`, `test_support.rs` | Provide translation, network and desktop helpers, ZIP intake, and test support. |
-| Utilities | `bug_report.rs`, `game_log.rs`, `telemetry.rs`, `no_ai.rs` | Handle reports, game logs, telemetry, and the shared No AI setting. |
+| Utilities | `bug_report.rs`, `game_log.rs`, `telemetry.rs`, `no_ai.rs` | Handle reports, game logs, telemetry, and legacy No AI migration. |
 
 ### Module directories under `src/`
 

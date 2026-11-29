@@ -356,8 +356,8 @@ impl Session {
                 }
                 Ok(json!({ "tools": list }))
             }
-            // No AI turned on during the session: nothing more runs.
-            "tools/call" if backend::no_ai() => {
+            // Launcher MCP server turned off during the session: nothing more runs.
+            "tools/call" if !backend::launcher_mcp_enabled() => {
                 Err((-32000, sunrise_launcher::no_ai::REFUSAL.to_string()))
             }
             "tools/call" => {

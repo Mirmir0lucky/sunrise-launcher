@@ -1,5 +1,5 @@
-//! The game's own folders: its home, the No AI switch, its logs and crash reports, and the
-//! graphics fallback after a crashed start.
+//! The game's own folders: its home, the launcher MCP switch and legacy No AI migration, its logs
+//! and crash reports, and the graphics fallback after a crashed start.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,20 +21,39 @@ pub fn game_home() -> PathBuf {
     crate::identity::game_folder_in(&dirs::data_dir().unwrap_or_else(std::env::temp_dir))
 }
 
-/// Whether No AI is on: every AI feature hidden and off (`no_ai`, kept in the
-/// game's `sunrise-extras.txt` so the game reads the same switch).
-pub fn no_ai() -> bool {
-    crate::no_ai::is_on(&game_home())
+/// Whether the launcher's own MCP server (`sunrise-launcher mcp`) is enabled.
+pub fn launcher_mcp_enabled() -> bool {
+    super::Settings::load().launcher_mcp_enabled()
 }
 
-/// Turns No AI on or off for the launcher and the game.
-pub fn set_no_ai(on: bool) -> Result<(), String> {
-    crate::no_ai::set(&game_home(), on).map_err(|e| {
-        crate::i18n::trf(
-            "Could not save No AI: {error}",
-            &[("error", &e.to_string())],
-        )
-    })
+/// Turns the launcher's own MCP server on or off in `settings.json`.
+pub fn set_launcher_mcp(on: bool) -> Result<(), String> {
+    let mut settings = super::Settings::load();
+    settings.launcher_mcp = Some(on);
+    settings.save()
+}
+
+/// One-time migration of the legacy `noAi:true` setting from `sunrise-extras.txt`: turns off the
+/// `sunrise_agent` built-in mod in each profile that had `noAi:true`, and sets
+/// `launcher_mcp = Some(false)` in `settings.json` when the main game home had `noAi:true` and no
+/// explicit choice is saved yet.
+pub fn migrate_legacy_no_ai() {
+    migrate_legacy_no_ai_in(&game_home(), &super::data_dir());
+}
+
+pub(crate) fn migrate_legacy_no_ai_in(game_home: &Path, data: &Path) {
+    if crate::no_ai::migrate_game_home(game_home).unwrap_or(false) {
+        let mut settings = super::Settings::load_from(data);
+        if settings.launcher_mcp.is_none() {
+            settings.launcher_mcp = Some(false);
+            let _ = settings.save_to(data);
+        }
+    }
+    if let Ok(homes) = crate::instances::profile_homes_strict(game_home) {
+        for home in homes {
+            let _ = crate::no_ai::migrate_game_home(&home);
+        }
+    }
 }
 
 // ----- Logs and crash reports ---------------------------------------------------------------------
@@ -193,4 +212,75 @@ pub fn read_logs(lines: usize, crash: bool) -> Result<(PathBuf, String), String>
     let path = logs_dir().join("latest.log");
     let text = tail_of(&path, lines.max(1))?;
     Ok((path, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::Settings;
+    use sunrise_launcher_smod::mod_list::ModList;
+
+    #[test]
+    fn launcher_mcp_defaults_to_true_and_respects_explicit_value() {
+        assert!(Settings::default().launcher_mcp_enabled());
+        assert!(Settings::parse("{}").launcher_mcp_enabled());
+        assert!(!Settings::parse(r#"{"launcher_mcp": false}"#).launcher_mcp_enabled());
+        assert!(Settings::parse(r#"{"launcher_mcp": true}"#).launcher_mcp_enabled());
+        let off = Settings {
+            launcher_mcp: Some(false),
+            ..Default::default()
+        };
+        assert!(!off.launcher_mcp_enabled());
+        let on = Settings {
+            launcher_mcp: Some(true),
+            ..Default::default()
+        };
+        assert!(on.launcher_mcp_enabled());
+    }
+
+    #[test]
+    fn migrate_legacy_no_ai_sets_launcher_mcp_only_when_unset_and_migrates_profiles() {
+        let root = tempfile::tempdir().unwrap();
+        let game = root.path().join("game");
+        let data = root.path().join("data");
+        let profile = game.join("instances/survival");
+        fs::create_dir_all(&profile).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        let instances_json = data.join("instances.json");
+        let stale = br#"{"instances":{"already-gone":{"name":"Old profile"}}}"#;
+        fs::write(&instances_json, stale).unwrap();
+        fs::write(game.join(crate::no_ai::FILE), "noAi:true\n").unwrap();
+        fs::write(profile.join(crate::no_ai::FILE), "fps:true\nnoAi:true\n").unwrap();
+
+        migrate_legacy_no_ai_in(&game, &data);
+
+        assert_eq!(fs::read(&instances_json).unwrap(), stale);
+
+        let migrated = Settings::load_from(&data);
+        assert_eq!(migrated.launcher_mcp, Some(false));
+        assert!(!migrated.launcher_mcp_enabled());
+        assert!(ModList::load(&game)
+            .disabled
+            .contains(crate::no_ai::AGENT_MOD_ID));
+        assert!(ModList::load(&profile)
+            .disabled
+            .contains(crate::no_ai::AGENT_MOD_ID));
+        assert!(!game.join(crate::no_ai::FILE).exists());
+        assert_eq!(
+            fs::read_to_string(profile.join(crate::no_ai::FILE)).unwrap(),
+            "fps:true\n"
+        );
+
+        // An explicit choice in settings.json is never overwritten by a later migration.
+        let mut explicit = migrated;
+        explicit.launcher_mcp = Some(true);
+        explicit.save_to(&data).unwrap();
+        fs::write(game.join(crate::no_ai::FILE), "noAi:true\n").unwrap();
+
+        migrate_legacy_no_ai_in(&game, &data);
+
+        let after = Settings::load_from(&data);
+        assert_eq!(after.launcher_mcp, Some(true));
+        assert!(after.launcher_mcp_enabled());
+    }
 }

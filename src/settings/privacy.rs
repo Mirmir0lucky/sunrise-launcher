@@ -133,19 +133,20 @@ impl Launcher {
             )),
             cx,
         );
-        // The game reads the same switch (`backend::no_ai`).
-        let no_ai_on = backend::no_ai();
-        let no_ai = line(
+        let launcher_mcp_on = self.settings.launcher_mcp_enabled();
+        let launcher_mcp = line(
             self,
-            "No AI",
-            "Hides and turns off every AI feature.",
-            "Every AI feature in the launcher and the game is hidden and turned off: agent control of the launcher and the game, sunrise-ctl and the MCP servers.",
-            switch("alt-no-ai", no_ai_on).on_click(cx.listener(
+            sunrise_launcher::i18n::tr_key("Launcher MCP server"),
+            sunrise_launcher::i18n::tr_key(
+                "Lets AI agents run the launcher's own MCP server (sunrise-launcher mcp).",
+            ),
+            sunrise_launcher::i18n::tr_key(
+                "Controls only the launcher's own MCP server (sunrise-launcher mcp). In-game agent control is switched separately in Sunrise Extras.",
+            ),
+            switch("alt-launcher-mcp", launcher_mcp_on).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
-                    // A failed save is a problem like any other: the play bar says it.
-                    if let Err(e) = backend::set_no_ai(!no_ai_on) {
-                        this.client_error = Some(e);
-                    }
+                    this.settings.launcher_mcp = Some(!launcher_mcp_on);
+                    this.save_settings();
                     cx.notify();
                 },
             )),
@@ -257,6 +258,6 @@ impl Launcher {
             .child(group(reports))
             .child(group(vec![yours]))
             .child(hint(tr(telemetry::NEVER)))
-            .child(group(vec![no_ai]))
+            .child(group(vec![launcher_mcp]))
     }
 }

@@ -101,6 +101,7 @@ fn run_launcher() {
             if let Err(error) = sunrise_launcher::instances::initialize_default() {
                 sunrise_launcher::elog!("{error}");
             }
+            backend::migrate_legacy_no_ai();
         }
         if let Some(code) = cli::run() {
             std::process::exit(code);

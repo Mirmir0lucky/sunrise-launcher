@@ -453,4 +453,41 @@ mod tests {
             assert!(!resolved.extras[0].enabled, "off must win for:\n{content}");
         }
     }
+
+    #[test]
+    fn legacy_no_ai_migration_disables_agent_control_extra() {
+        let build = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        write_builtin(
+            build.path(),
+            crate::no_ai::AGENT_MOD_ID,
+            "id = 'sunrise_agent'\nname = 'Agent Control'\nversion = '1.0.0'\n\
+             side = 'client'\nbuiltin = true\ndefault_enabled = true\n",
+        );
+        std::fs::write(
+            home.path().join(crate::no_ai::FILE),
+            "fps:true\nnoAi:true\n",
+        )
+        .unwrap();
+
+        assert!(crate::no_ai::migrate_game_home(home.path()).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(home.path().join(crate::no_ai::FILE)).unwrap(),
+            "fps:true\n"
+        );
+
+        let migrated = resolve(build.path(), home.path());
+        assert!(migrated.error.is_none(), "{migrated:?}");
+        assert_eq!(migrated.extras.len(), 1);
+        assert_eq!(migrated.extras[0].id, crate::no_ai::AGENT_MOD_ID);
+        assert_eq!(migrated.extras[0].name, "Agent Control");
+        assert!(!migrated.extras[0].enabled);
+
+        // One-time migration: re-enabling Agent Control survives another migration pass.
+        set_enabled(home.path(), crate::no_ai::AGENT_MOD_ID, true).unwrap();
+        assert!(!crate::no_ai::migrate_game_home(home.path()).unwrap());
+        let re_enabled = resolve(build.path(), home.path());
+        assert!(re_enabled.error.is_none(), "{re_enabled:?}");
+        assert!(re_enabled.extras[0].enabled);
+    }
 }
