@@ -15,7 +15,7 @@ use controls::copy_key;
 use controls::focus_mark;
 pub(crate) use controls::{
     action_edge, button, button_base, button_drawn, c, copy_button, copy_face, focus_ring, input,
-    mix, primary, segmented, Reach,
+    mix, primary, segmented, sunrise_action, Reach,
 };
 pub(crate) use page::{Page, State};
 use scrolls::scroll_to_show;
@@ -73,10 +73,8 @@ impl Launcher {
         self.window_long_side = self.window_width.max(self.window_height);
         let page = self.ui.page;
         let dawn = sunrise_launcher::themes::DAWN_THEME.id;
-        let website_home = page == Page::Home
-            && self.settings.background.is_none()
-            && self.settings.theme.as_deref().is_none_or(|id| id == dawn)
-            && !self.settings.theme_accents.contains_key(dawn);
+        let sunrise = self.settings.background.is_none()
+            && self.settings.theme.as_deref().is_none_or(|id| id == dawn);
         // Tint the frame from the very same decoded picture that will be drawn behind the page.
         // The picture is behind every page, not Home's alone, so leaving Home keeps it.
         let photo = self.home_photo(window, cx);
@@ -85,7 +83,7 @@ impl Launcher {
             &self.theme,
             photo.as_ref(),
             self.panel_opacity_preview(),
-            website_home,
+            sunrise,
         );
         scrolls_begin();
         // Records start-up and UI frame times, and lets a benchmark window begin once the
@@ -102,14 +100,18 @@ impl Launcher {
             bench.frame(now, gap);
         }
         crate::selectable::begin();
-        crate::tokens::set_roundness(if website_home {
+        crate::tokens::set_roundness(if sunrise {
             0.
         } else {
             self.corner_roundness()
         });
         // The plates drawn with `glass::backdrop` (the title bar, dialogs' backdrops) take the
         // theme's own plate colour, not the Outline look's default.
-        crate::glass::set_panel(self.theme.look.plate);
+        crate::glass::set_panel(if sunrise {
+            palette().chrome
+        } else {
+            self.theme.look.plate
+        });
         self.modal_before(window, cx);
         self.servers.note_focus(window, cx);
         self.friend_focused = self.friend_focus.is_focused(window);
@@ -190,7 +192,10 @@ impl Launcher {
                 .with_animation(
                     ElementId::named_usize("page-turn", id),
                     crate::motion::eased(crate::motion::PAGE),
-                    |d, p| d.opacity(p).top(px(tokens::RISE * (1. - p))),
+                    |d, p| {
+                        d.opacity(0.62 + p * 0.38)
+                            .top(px(tokens::RISE * (1. - p) * 0.6))
+                    },
                 )
                 .into_any_element()
         } else {
@@ -360,7 +365,7 @@ impl Launcher {
         frame = frame.children(self.viewer(window, cx));
         frame = frame.children(self.toast_float(titlebar_h));
         self.pictures.free_retired(window);
-        let scenery = if website_home {
+        let scenery = if sunrise {
             div().absolute().inset_0().bg(rgb(palette().background))
         } else {
             self.ui
@@ -372,7 +377,7 @@ impl Launcher {
             .size_full()
             .child(scenery)
             .children(
-                (page == Page::Home && !website_home && self.settings.scenery())
+                (page == Page::Home && !sunrise && self.settings.scenery())
                     .then(|| self.ui.home.profile_scrim()),
             )
             .child(frame)

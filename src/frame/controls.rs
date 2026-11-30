@@ -68,15 +68,37 @@ impl<T: InteractiveElement + ParentElement + Styled> Reach for T {
     }
 }
 
-/// The hard offset edge used by the website's square buttons.
-pub(crate) fn action_edge(color: u32, offset: f32) -> Vec<gpui::BoxShadow> {
+/// A crisp lower edge gives a square button depth without a glow.
+pub(crate) fn action_edge(color: u32, depth: f32) -> Vec<gpui::BoxShadow> {
     vec![gpui::BoxShadow {
         color: rgb(color).into(),
-        offset: gpui::point(px(offset), px(offset)),
-        blur_radius: px(0.),
+        offset: gpui::point(px(0.), px(depth)),
+        blur_radius: px(0.5),
         spread_radius: px(0.),
         inset: false,
     }]
+}
+
+pub(crate) fn sunrise_action(el: Stateful<Div>, motion_id: Option<&'static str>) -> Stateful<Div> {
+    use crate::paint::Palette;
+    let el = el
+        .relative()
+        .bg(rgb(Palette::ACTION))
+        .border_color(rgb(Palette::ACTION_EDGE))
+        .text_color(rgb(Palette::ACTION_INK))
+        .shadow(action_edge(Palette::ACTION_EDGE, 3.))
+        .active(|s| s.shadow(action_edge(Palette::ACTION_EDGE, 1.)).pt(px(2.)));
+    if let Some(id) = motion_id {
+        let id = SharedString::from(id);
+        let hover = crate::widgets::hover_fade(
+            &id,
+            || div().absolute().top(px(1.)).bottom(px(1.)).left(px(1.)).right(px(1.)),
+            |d, progress| d.bg(c(Palette::ACTION_HOVER).opacity(progress)),
+        );
+        crate::widgets::track_hover(el, id).child(hover)
+    } else {
+        el.hover(|s| s.bg(rgb(Palette::ACTION_HOVER)))
+    }
 }
 
 pub(crate) fn c(x: u32) -> gpui::Hsla {
@@ -231,6 +253,11 @@ pub(super) fn focus_mark() -> gpui::Hsla {
 
 /// A sheet's or a page's main action: cream, like Play signed out.
 pub(crate) fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    if palette().sunrise && palette().accent == crate::paint::Palette::ACTION {
+        return sunrise_action(button_frame(id), None)
+            .focus_visible(|s| s.border_color(rgb(palette().focus)))
+            .child(label.into());
+    }
     button_base(id, label)
         .bg(rgb(palette().text))
         .border_color(rgb(palette().text))
@@ -321,10 +348,10 @@ fn button_frame(id: impl Into<ElementId>) -> Stateful<Div> {
         .text_size(px(tokens::LABEL))
         .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
-        .when(p.website_home, |d| {
+        .when(p.sunrise, |d| {
             d.bg(rgb(p.card_color))
-                .shadow(action_edge(p.line, 2.))
-                .active(move |s| s.shadow(action_edge(p.line, 0.)))
+                .shadow(action_edge(p.chrome_line, 2.))
+                .active(move |s| s.shadow(action_edge(p.chrome_line, 1.)).pt(px(2.)))
         })
         .focus_visible(|s| s.border_color(rgb(palette().focus)))
         .seen()

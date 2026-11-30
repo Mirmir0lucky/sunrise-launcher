@@ -160,24 +160,31 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t expected < <(jq -r '.[]' <<< "$ASSETS")
+          tag="dev-$COMMIT"
+          release=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>/dev/null || true)
+          mkdir -p out
           files=()
           for asset in "${expected[@]}"; do
-            if [[ ! -s "out/$asset" ]]; then
-              echo "::error::Missing successful build asset for $COMMIT: $asset"
-              exit 1
+            if [[ ! -s "out/$asset" ]] && jq -e --arg asset "$asset" '.assets | any(.name == $asset)' <<< "$release" >/dev/null 2>&1; then
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir out --pattern "$asset"
             fi
-            files+=("out/$asset")
+            if [[ -s "out/$asset" ]]; then
+              files+=("out/$asset")
+            else
+              echo "::warning::No successful build asset for $COMMIT: $asset"
+            fi
           done
-          sha256sum "${files[@]}" | sed 's|  out/|  |' > out/SHA256SUMS
-          tag="dev-$COMMIT"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft == false' | grep -qx true; then
-            echo "Prerelease $tag already exists."
-            exit 0
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::No launcher platform built successfully for $COMMIT"
+            exit 1
           fi
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          sha256sum "${files[@]}" | sed 's|  out/|  |' > out/SHA256SUMS
+          if [[ -z "$release" ]]; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
               --draft --prerelease --latest=false --title "Launcher dev ${COMMIT:0:12}" \
-              --notes "Preview build for commit $COMMIT on dev. These assets are intended for testing."
+              --notes "Preview build for commit $COMMIT on dev. Assets list the platforms that built successfully."
           fi
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}" out/SHA256SUMS
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          if [[ -z "$release" ]] || jq -e '.isDraft' <<< "$release" >/dev/null; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          fi

@@ -117,23 +117,21 @@ pub const NORD: Theme = Theme {
     palette: Some(&NORD_DARK),
 };
 
-/// Dawn's night: the Sunrise website's Morning palette (sunny `frontend/site/styles/globals.css`): a
-/// warm charcoal room, cream light, peach and amber from the sun, the burnt-orange brand on its
-/// buttons. A warm dusk sky, never magenta or saturated red.
+/// Sunrise's OLED-black surfaces and warm dawn artwork.
 pub const DAWN_DARK: Night = Night {
     sky: [0x1f1a1c, 0x2c2427, 0x3b2f2e, 0x5a4034, 0x8f5e3e, 0xd9935a],
-    page: 0x2c2427,
-    side: 0x362c2f,
-    card: 0x362c2f,
+    page: 0x000000,
+    side: 0x0d0d10,
+    card: 0x121215,
     card_alpha: 0.88,
-    card_hi: 0x43373a,
+    card_hi: 0x19191e,
     card_hi_alpha: 0.92,
-    stroke: 0xf7c9a2,
+    stroke: 0xb1b0b6,
     stroke_alpha: 0.12,
     rule_alpha: 0.10,
-    ink: 0xfbf1e6,
-    ink_soft: 0xeadccf,
-    muted: 0xd2c1b6,
+    ink: 0xf7f6f3,
+    ink_soft: 0xdedce0,
+    muted: 0xb1b0b6,
     accent: 0xb4552f,
     accent_hi: 0xf4b98c,
     on_accent: 0xffffff,

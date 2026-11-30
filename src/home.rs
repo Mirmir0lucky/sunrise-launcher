@@ -278,20 +278,14 @@ fn website_hero(header: Div, inset: f32, scenery: bool) -> Div {
 }
 
 fn play_style(play: Stateful<Div>, p: Palette, enabled: bool) -> Stateful<Div> {
-    if p.website_home {
-        if !enabled {
-            return play
-                .bg(rgb(p.raised))
-                .border_color(rgb(p.line))
-                .text_color(rgb(p.muted));
-        }
-        use crate::frame::action_edge;
+    if p.sunrise && !enabled {
         return play
-            .bg(rgb(Palette::ACTION))
-            .border_color(rgb(Palette::ACTION_EDGE))
-            .shadow(action_edge(Palette::ACTION_EDGE, 3.))
-            .hover(|s| s.bg(rgb(Palette::ACTION_HOVER)))
-            .active(|s| s.shadow(action_edge(Palette::ACTION_EDGE, 0.)));
+            .bg(rgb(p.raised))
+            .border_color(rgb(p.line))
+            .text_color(rgb(p.muted));
+    }
+    if p.sunrise && p.accent == Palette::ACTION {
+        return crate::frame::sunrise_action(play, Some("home-play-face"));
     }
     let glow = move |hover| {
         vec![
@@ -337,7 +331,7 @@ impl Launcher {
         let compact = self.window_width < 960. || self.window_height < 680.;
         let inset = if compact { 16. } else { INSET };
         let header = self.profile_header(&instance, compact, window, cx);
-        let header = if palette().website_home {
+        let header = if palette().sunrise {
             website_hero(header, inset, self.settings.scenery() && !compact)
         } else {
             header.px(px(inset))
@@ -372,19 +366,19 @@ impl Launcher {
         };
         let fit = self.mods_fit(cx);
         let p = palette();
-        let scenery = self.settings.scenery() && !p.website_home;
+        let scenery = self.settings.scenery() && !p.sunrise;
         let text = rgb(if scenery { p.hero.text } else { p.text });
         let labels = div()
             .flex()
             .flex_col()
-            .when(p.website_home, |d| d.items_start())
-            .when(!p.website_home, |d| d.items_center().self_center())
+            .when(p.sunrise, |d| d.items_start())
+            .when(!p.sunrise, |d| d.items_center().self_center())
             .max_w_full()
             .child(
                 div()
                     .text_size(px(tokens::SMALL))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if p.website_home { rgb(p.accent_ink) } else { text })
+                    .text_color(if p.sunrise { rgb(p.accent_ink) } else { text })
                     .child(tr("Selected profile")),
             )
             .child(
@@ -502,7 +496,7 @@ impl Launcher {
             .children(self.play_status_line(scenery))
             .children(receipt.then(|| {
                 crate::frame::button("home-build-changes", tr("Build changes"))
-                    .when(!p.website_home, |d| d.self_center())
+                    .when(!p.sunrise, |d| d.self_center())
                     .mt(px(10.))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_build_changes(cx);
@@ -522,7 +516,11 @@ impl Launcher {
         let view = self.launch_facts().view();
         let idle = matches!(view.main, Main::Play | Main::BuildAndPlay);
         let p = palette();
-        let on = rgb(if p.website_home { Palette::ACTION_INK } else { p.accent_on });
+        let on = rgb(match (p.sunrise, view.enabled, p.accent == Palette::ACTION) {
+            (true, false, _) => p.muted,
+            (true, true, true) => Palette::ACTION_INK,
+            _ => p.accent_on,
+        });
         let play = crate::frame::input(false)
             .id("alt-play")
             .flex_none()
@@ -534,7 +532,8 @@ impl Launcher {
             .px(px(if compact { 12. } else { 22. }))
             .font_weight(FontWeight::BOLD)
             .text_size(px(tokens::LEAD))
-            .text_color(on)
+            .text_color(on);
+        let play = play_style(play, p, view.enabled)
             .when_some(view.main.tooltip(), |d, text| {
                 d.tooltip(crate::glass_ui::tip(text))
             })
@@ -556,7 +555,6 @@ impl Launcher {
                 }))
             })
             .reach_edge();
-        let play = play_style(play, p, view.enabled);
         let icon_button = |id, icon, label: Option<&'static str>| {
             crate::frame::input(false)
                 .id(id)
@@ -566,11 +564,14 @@ impl Launcher {
                 .size(px(tokens::PLAY))
                 .cursor_pointer()
                 .hover(move |s| s.bg(rgb(p.hover)))
-                .when(p.website_home, |d| {
+                .when(p.sunrise, |d| {
                     d.bg(rgb(p.card_color))
                         .border_color(rgb(p.line))
-                        .shadow(crate::frame::action_edge(p.line, 2.))
-                        .active(move |s| s.shadow(crate::frame::action_edge(p.line, 0.)))
+                        .shadow(crate::frame::action_edge(p.chrome_line, 2.))
+                        .active(move |s| {
+                            s.shadow(crate::frame::action_edge(p.chrome_line, 1.))
+                                .pt(px(2.))
+                        })
                 })
                 .reach_edge()
                 .when_some(label, |d, label| d.tooltip(crate::glass_ui::tip(label)))
@@ -630,7 +631,7 @@ impl Launcher {
                     cx.notify();
                 }))
             });
-        let scenery = self.settings.scenery() && !p.website_home;
+        let scenery = self.settings.scenery() && !p.sunrise;
         let (text, warning, link_ink) = if scenery {
             (p.hero.text, p.hero.warning, p.hero.link)
         } else {
@@ -715,15 +716,15 @@ impl Launcher {
         div()
             .flex()
             .flex_col()
-            .when(p.website_home, |d| d.items_start())
-            .when(!p.website_home, |d| d.items_center())
+            .when(p.sunrise, |d| d.items_start())
+            .when(!p.sunrise, |d| d.items_center())
             .child(
                 div()
                     .w_full()
                     .flex()
                     .items_end()
                     // On the scene layout, balance the cat's lane to centre the controls.
-                    .when(!p.website_home, |d| {
+                    .when(!p.sunrise, |d| {
                         d.child(
                             div()
                                 .flex_1()
@@ -736,7 +737,7 @@ impl Launcher {
                         div()
                             .flex()
                             .flex_wrap()
-                            .when(!p.website_home, |d| d.justify_center())
+                            .when(!p.sunrise, |d| d.justify_center())
                             .items_center()
                             .gap(px(if compact { 8. } else { 12. }))
                             .min_w_0()
@@ -747,7 +748,7 @@ impl Launcher {
                             .children(act)
                             .children(beside),
                     )
-                    .child(lane.ml(px(12.)).when(!p.website_home, |d| {
+                    .child(lane.ml(px(12.)).when(!p.sunrise, |d| {
                         d.mb(px(-GAP - crate::cat::BELOW_FEET))
                     })),
             )

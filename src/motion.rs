@@ -10,11 +10,11 @@ use std::collections::HashMap;
 use std::time::Instant;
 use sunrise_launcher_theme as tokens;
 
-/// A new page: as [`POP`], a little longer and from further down, so the switch reads.
+/// A quick ease out as the new page settles into place.
 pub const PAGE: tokens::Motion = tokens::Motion {
     name: "page",
-    ms: 260,
-    curve: [0.2, 0.7, 0.2, 1.],
+    ms: 210,
+    curve: [0.2, 0.8, 0.2, 1.],
 };
 
 /// A switch's knob (`transition-[translate] duration-200`, Tailwind's default curve).

@@ -44,7 +44,13 @@ impl Launcher {
                     .whitespace_nowrap()
                     .text_color(rgb(colour))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(p.chrome_raised)))
+                    .when(!p.sunrise, |d| d.hover(|s| s.bg(rgb(p.chrome_raised))))
+                    .when(p.sunrise, |d| {
+                        let key = SharedString::from(id);
+                        let layer =
+                            crate::widgets::hover_layer(&key, rgb(p.chrome_raised).into(), 0., 0.);
+                        crate::widgets::track_hover(d, key).child(layer)
+                    })
                     .when(!compact, |d| {
                         d.child(blocks::icon(icon, 16., rgb(colour).into()))
                     })

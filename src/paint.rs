@@ -57,7 +57,7 @@ const INFO_ON_LIGHT: u32 = 0x395b84;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Palette {
-    pub website_home: bool,
+    pub sunrise: bool,
     /// The page, and normal list rows.
     pub background: u32,
     /// The window around the page: the sidebar and the bottom panel (see [`chrome_plate`]).
@@ -196,14 +196,14 @@ pub(crate) fn begin(
     theme: &Theme,
     photo: Option<&HomePhoto>,
     preview: Option<u8>,
-    website_home: bool,
+    sunrise: bool,
 ) {
     let inputs = Inputs::of(settings, theme, photo, preview);
     let (previous, current) = CURRENT.get();
-    if previous != inputs || current.website_home != website_home {
+    if previous != inputs || current.sunrise != sunrise {
         let palette = inputs.palette();
-        let palette = if website_home {
-            palette.for_website_home()
+        let palette = if sunrise {
+            palette.for_sunrise()
         } else {
             palette
         };
@@ -470,7 +470,7 @@ impl Inputs {
             .unwrap_or(0.55);
 
         Palette {
-            website_home: false,
+            sunrise: false,
             background,
             chrome,
             card_color,
@@ -510,10 +510,16 @@ impl Palette {
     pub(crate) const ACTION_INK: u32 = 0x1a1009;
     pub(crate) const ACTION_EDGE: u32 = 0xa6502a;
 
-    /// The default Home uses the website's solid surfaces and warm action colours.
-    fn for_website_home(self) -> Self {
+    /// Sunrise uses the website's solid surfaces across the launcher.
+    fn for_sunrise(self) -> Self {
+        let original_accent = sunrise_launcher::themes::DAWN_THEME.accent.accent().rgb();
+        let (accent, accent_ink, focus) = if self.accent == original_accent {
+            (Self::ACTION, 0xffb36e, 0xffe1a1)
+        } else {
+            (self.accent, self.accent_ink, self.focus)
+        };
         Self {
-            website_home: true,
+            sunrise: true,
             background: 0x000000,
             chrome: 0x0d0d10,
             card_color: 0x121215,
@@ -529,9 +535,9 @@ impl Palette {
             chrome_line: 0x303038,
             chrome_text: 0xf7f6f3,
             chrome_muted: 0xb1b0b6,
-            accent: Self::ACTION,
-            accent_ink: 0xffb36e,
-            focus: 0xffe1a1,
+            accent,
+            accent_ink,
+            focus,
             alpha: 1.,
             rule_alpha: 1.,
             ..self
