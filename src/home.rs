@@ -3,7 +3,7 @@ use super::*;
 use crate::frame::button;
 use crate::frame::Reach as _;
 use crate::launch_state::Main;
-use crate::paint::palette;
+use crate::paint::{palette, Palette};
 use crate::sheets::Sheet;
 use crate::worlds_page;
 use gpui::rgb;
@@ -251,6 +251,77 @@ pub(crate) fn muted(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
+fn website_hero(header: Div, inset: f32, scenery: bool) -> Div {
+    let p = palette();
+    div()
+        .relative()
+        .overflow_hidden()
+        .bg(rgb(p.background))
+        .border_1()
+        .border_color(rgb(p.divider))
+        .when(scenery, |d| {
+            let black = Hsla::from(rgb(p.background));
+            d.child(
+                gpui::img("dawn.webp")
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(gpui::ObjectFit::Cover),
+            )
+            .child(div().absolute().inset_0().bg(gpui::linear_gradient(
+                90.,
+                gpui::linear_color_stop(black, 0.4),
+                gpui::linear_color_stop(black.opacity(0.54), 1.),
+            )))
+        })
+        .child(header.relative().p(px(inset)))
+}
+
+fn play_style(play: Stateful<Div>, p: Palette, enabled: bool) -> Stateful<Div> {
+    if p.website_home {
+        if !enabled {
+            return play
+                .bg(rgb(p.raised))
+                .border_color(rgb(p.line))
+                .text_color(rgb(p.muted));
+        }
+        use crate::frame::action_edge;
+        return play
+            .bg(rgb(Palette::ACTION))
+            .border_color(rgb(Palette::ACTION_EDGE))
+            .shadow(action_edge(Palette::ACTION_EDGE, 3.))
+            .hover(|s| s.bg(rgb(Palette::ACTION_HOVER)))
+            .active(|s| s.shadow(action_edge(Palette::ACTION_EDGE, 0.)));
+    }
+    let glow = move |hover| {
+        vec![
+            gpui::BoxShadow {
+                color: Hsla::from(rgb(p.play_glow)).opacity(if hover { 0.78 } else { 0.58 }),
+                offset: gpui::point(px(0.), px(if hover { 9. } else { 6. })),
+                blur_radius: px(if hover { 32. } else { 22. }),
+                spread_radius: px(-8.),
+                inset: false,
+            },
+            gpui::BoxShadow {
+                color: gpui::white().opacity(0.28),
+                offset: gpui::point(px(0.), px(1.)),
+                blur_radius: px(0.),
+                spread_radius: px(0.),
+                inset: true,
+            },
+        ]
+    };
+    play.bg(p.play_gradient())
+        .border_color(gpui::white().opacity(0.18))
+        .shadow(glow(false))
+        .when(enabled, |d| {
+            d.hover(move |s| {
+                s.border_color(Hsla::from(rgb(p.accent_on)).opacity(0.25))
+                    .shadow(glow(true))
+            })
+        })
+}
+
 impl Launcher {
     pub(crate) fn home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.ui.home.hero.set(None);
@@ -266,6 +337,11 @@ impl Launcher {
         let compact = self.window_width < 960. || self.window_height < 680.;
         let inset = if compact { 16. } else { INSET };
         let header = self.profile_header(&instance, compact, window, cx);
+        let header = if palette().website_home {
+            website_hero(header, inset, self.settings.scenery() && !compact)
+        } else {
+            header.px(px(inset))
+        };
         let body = self.profile_tabs(&instance, inset, compact, window, cx);
         div()
             .id("alt-home")
@@ -276,8 +352,7 @@ impl Launcher {
             .flex_col()
             .gap(px(GAP))
             .pt(px(if compact { 12. } else { 24. }))
-            // The profile sits on the scene, inset like the text of the panel under it.
-            .child(header.flex_none().px(px(inset)))
+            .child(header.flex_none())
             .child(body)
             .into_any_element()
     }
@@ -297,20 +372,19 @@ impl Launcher {
         };
         let fit = self.mods_fit(cx);
         let p = palette();
-        let scenery = self.settings.scenery();
+        let scenery = self.settings.scenery() && !p.website_home;
         let text = rgb(if scenery { p.hero.text } else { p.text });
-        // Centred over the page, so the profile fills the scene rather than its left half.
         let labels = div()
             .flex()
             .flex_col()
-            .items_center()
-            .self_center()
+            .when(p.website_home, |d| d.items_start())
+            .when(!p.website_home, |d| d.items_center().self_center())
             .max_w_full()
             .child(
                 div()
                     .text_size(px(tokens::SMALL))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(text)
+                    .text_color(if p.website_home { rgb(p.accent_ink) } else { text })
                     .child(tr("Selected profile")),
             )
             .child(
@@ -428,7 +502,7 @@ impl Launcher {
             .children(self.play_status_line(scenery))
             .children(receipt.then(|| {
                 crate::frame::button("home-build-changes", tr("Build changes"))
-                    .self_center()
+                    .when(!p.website_home, |d| d.self_center())
                     .mt(px(10.))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.open_build_changes(cx);
@@ -448,28 +522,7 @@ impl Launcher {
         let view = self.launch_facts().view();
         let idle = matches!(view.main, Main::Play | Main::BuildAndPlay);
         let p = palette();
-        let on = rgb(p.accent_on);
-        // Xmilon's accent halo sits outside the button. Hover strengthens it without putting
-        // a veil over the gradient or its text. Inside, the glass controls' top highlight: a
-        // 1 px line of light along the upper edge, clear of the label.
-        let glow = move |hover| {
-            vec![
-                gpui::BoxShadow {
-                    color: Hsla::from(rgb(p.play_glow)).opacity(if hover { 0.78 } else { 0.58 }),
-                    offset: gpui::point(px(0.), px(if hover { 9. } else { 6. })),
-                    blur_radius: px(if hover { 32. } else { 22. }),
-                    spread_radius: px(-8.),
-                    inset: false,
-                },
-                gpui::BoxShadow {
-                    color: gpui::white().opacity(0.28),
-                    offset: gpui::point(px(0.), px(1.)),
-                    blur_radius: px(0.),
-                    spread_radius: px(0.),
-                    inset: true,
-                },
-            ]
-        };
+        let on = rgb(if p.website_home { Palette::ACTION_INK } else { p.accent_on });
         let play = crate::frame::input(false)
             .id("alt-play")
             .flex_none()
@@ -482,11 +535,6 @@ impl Launcher {
             .font_weight(FontWeight::BOLD)
             .text_size(px(tokens::LEAD))
             .text_color(on)
-            // The glass edge every control has, lighter on the accent so it shows.
-            .bg(p.play_gradient())
-            .border_color(gpui::white().opacity(0.18))
-            .shadow(glow(false))
-            // Nothing is added to the page: signed out, the tooltip says Play signs in first.
             .when_some(view.main.tooltip(), |d, text| {
                 d.tooltip(crate::glass_ui::tip(text))
             })
@@ -501,18 +549,14 @@ impl Launcher {
                 },
             )
             .when(view.enabled, |d| {
-                d.cursor_pointer()
-                    .hover(move |s| {
-                        s.border_color(Hsla::from(on).opacity(0.25))
-                            .shadow(glow(true))
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.cat_off_play();
-                        this.press_play();
-                        cx.notify();
-                    }))
+                d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                    this.cat_off_play();
+                    this.press_play();
+                    cx.notify();
+                }))
             })
             .reach_edge();
+        let play = play_style(play, p, view.enabled);
         let icon_button = |id, icon, label: Option<&'static str>| {
             crate::frame::input(false)
                 .id(id)
@@ -522,6 +566,12 @@ impl Launcher {
                 .size(px(tokens::PLAY))
                 .cursor_pointer()
                 .hover(move |s| s.bg(rgb(p.hover)))
+                .when(p.website_home, |d| {
+                    d.bg(rgb(p.card_color))
+                        .border_color(rgb(p.line))
+                        .shadow(crate::frame::action_edge(p.line, 2.))
+                        .active(move |s| s.shadow(crate::frame::action_edge(p.line, 0.)))
+                })
                 .reach_edge()
                 .when_some(label, |d, label| d.tooltip(crate::glass_ui::tip(label)))
                 .child(crate::glass_ui::icon(icon, 21., rgb(p.text).into()))
@@ -580,8 +630,8 @@ impl Launcher {
                     cx.notify();
                 }))
             });
-        let p = palette();
-        let (text, warning, link_ink) = if self.settings.scenery() {
+        let scenery = self.settings.scenery() && !p.website_home;
+        let (text, warning, link_ink) = if scenery {
             (p.hero.text, p.hero.warning, p.hero.link)
         } else {
             (p.text, p.warning, p.accent_ink)
@@ -601,7 +651,7 @@ impl Launcher {
                 .text_size(px(tokens::LABEL))
                 .text_color(rgb(status_ink))
                 .children(view.said.clone());
-            self.ui.home.shade_behind(line, self.settings.scenery())
+            self.ui.home.shade_behind(line, scenery)
         });
         let other_running = self
             .client_run
@@ -646,7 +696,7 @@ impl Launcher {
                         cx.notify();
                     }))
             }));
-        let says = self.ui.home.shade_behind(says, self.settings.scenery());
+        let says = self.ui.home.shade_behind(says, scenery);
         // The cat walks the empty stretch and stands on the panel's edge. It stays in while a
         // button stands in its way.
         let cat_beside = act.is_none();
@@ -665,25 +715,28 @@ impl Launcher {
         div()
             .flex()
             .flex_col()
-            .items_center()
+            .when(p.website_home, |d| d.items_start())
+            .when(!p.website_home, |d| d.items_center())
             .child(
                 div()
                     .w_full()
                     .flex()
                     .items_end()
-                    // Matches the cat's lane and its margins, so the buttons sit in the middle.
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .mr(px(12.))
-                            .when(cat_beside, |d| d.ml(px(-(14. + crate::cat::UNDER)))),
-                    )
+                    // On the scene layout, balance the cat's lane to centre the controls.
+                    .when(!p.website_home, |d| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .mr(px(12.))
+                                .when(cat_beside, |d| d.ml(px(-(14. + crate::cat::UNDER)))),
+                        )
+                    })
                     .child(
                         div()
                             .flex()
                             .flex_wrap()
-                            .justify_center()
+                            .when(!p.website_home, |d| d.justify_center())
                             .items_center()
                             .gap(px(if compact { 8. } else { 12. }))
                             .min_w_0()
@@ -694,7 +747,9 @@ impl Launcher {
                             .children(act)
                             .children(beside),
                     )
-                    .child(lane.ml(px(12.)).mb(px(-GAP - crate::cat::BELOW_FEET))),
+                    .child(lane.ml(px(12.)).when(!p.website_home, |d| {
+                        d.mb(px(-GAP - crate::cat::BELOW_FEET))
+                    })),
             )
             .children(under)
             .children(recovery.map(|line| line.mt(px(8.))))

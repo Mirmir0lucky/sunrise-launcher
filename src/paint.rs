@@ -57,6 +57,7 @@ const INFO_ON_LIGHT: u32 = 0x395b84;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Palette {
+    pub website_home: bool,
     /// The page, and normal list rows.
     pub background: u32,
     /// The window around the page: the sidebar and the bottom panel (see [`chrome_plate`]).
@@ -195,10 +196,18 @@ pub(crate) fn begin(
     theme: &Theme,
     photo: Option<&HomePhoto>,
     preview: Option<u8>,
+    website_home: bool,
 ) {
     let inputs = Inputs::of(settings, theme, photo, preview);
-    if CURRENT.get().0 != inputs {
-        CURRENT.set((inputs, inputs.palette()));
+    let (previous, current) = CURRENT.get();
+    if previous != inputs || current.website_home != website_home {
+        let palette = inputs.palette();
+        let palette = if website_home {
+            palette.for_website_home()
+        } else {
+            palette
+        };
+        CURRENT.set((inputs, palette));
     }
 }
 
@@ -461,6 +470,7 @@ impl Inputs {
             .unwrap_or(0.55);
 
         Palette {
+            website_home: false,
             background,
             chrome,
             card_color,
@@ -495,6 +505,39 @@ impl Inputs {
 }
 
 impl Palette {
+    pub(crate) const ACTION: u32 = 0xff945e;
+    pub(crate) const ACTION_HOVER: u32 = 0xffad7d;
+    pub(crate) const ACTION_INK: u32 = 0x1a1009;
+    pub(crate) const ACTION_EDGE: u32 = 0xa6502a;
+
+    /// The default Home uses the website's solid surfaces and warm action colours.
+    fn for_website_home(self) -> Self {
+        Self {
+            website_home: true,
+            background: 0x000000,
+            chrome: 0x0d0d10,
+            card_color: 0x121215,
+            raised: 0x19191e,
+            field: 0x121215,
+            hover: 0x232328,
+            selected: 0x29292f,
+            text: 0xf7f6f3,
+            muted: 0xb1b0b6,
+            line: 0x73737e,
+            divider: 0x303038,
+            chrome_raised: 0x19191e,
+            chrome_line: 0x303038,
+            chrome_text: 0xf7f6f3,
+            chrome_muted: 0xb1b0b6,
+            accent: Self::ACTION,
+            accent_ink: 0xffb36e,
+            focus: 0xffe1a1,
+            alpha: 1.,
+            rule_alpha: 1.,
+            ..self
+        }
+    }
+
     /// The palette of `night` under `accent` with opaque plates: a theme's preview, whatever
     /// theme is in use.
     pub(crate) fn plain(night: Night, accent: u32, tint: f32, tone: Option<u32>) -> Palette {

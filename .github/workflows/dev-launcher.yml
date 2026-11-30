@@ -1,0 +1,183 @@
+name: Dev launcher builds
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+env:
+  SUNRISE_TELEMETRY_URL: "off"
+
+jobs:
+  plan:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    outputs:
+      builds: ${{ steps.matrix.outputs.builds }}
+      commits: ${{ steps.matrix.outputs.commits }}
+      assets: ${{ steps.matrix.outputs.assets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find the commits and launcher targets for this push
+        id: matrix
+        env:
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          head = os.environ["GITHUB_SHA"]
+          base = os.environ["BEFORE"]
+          if base == "0" * 40:
+              base = git("merge-base", head, "origin/" + os.environ["DEFAULT_BRANCH"])
+          commits = git("rev-list", "--reverse", f"{base}..{head}").splitlines() or [head]
+          targets = json.loads(subprocess.check_output(["python3", "tools/launcher_build_matrix.py"]))["include"]
+          builds = [dict(target, commit=commit) for commit in commits for target in targets]
+          if len(builds) > 256:
+              raise SystemExit("This push exceeds GitHub's 256 build jobs per matrix. Push smaller batches to dev.")
+          outputs = {
+              "builds": {"include": builds},
+              "commits": commits,
+              "assets": [target["asset"] for target in targets],
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              for name, value in outputs.items():
+                  print(f"{name}={json.dumps(value, separators=(',', ':'))}", file=output)
+          PY
+
+  build:
+    name: Build ${{ matrix.name }} at ${{ matrix.commit }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.builds) }}
+    runs-on: ${{ matrix.mac && 'macos-latest' || matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      BIN_DIR: ${{ matrix.target && format('target/{0}/release', matrix.target) || 'target/release' }}
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      SUNRISE_LAUNCHER_TAG: dev-${{ matrix.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - id: rust
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+          targets: ${{ matrix.target }}
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: >-
+          bash tools/ci/install_launcher_deps.sh libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev
+          libfontconfig-dev libvulkan-dev libasound2-dev libudev-dev
+      - name: Use runtime Metal shaders if the compiler is unavailable
+        if: runner.os == 'macOS'
+        run: |
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            echo "LAUNCHER_FEATURES=gpui_platform/runtime_shaders" >> "$GITHUB_ENV"
+          fi
+      - name: Build the launcher
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo build --release --locked --bin sunrise-launcher ${TARGET:+--target "$TARGET"} ${LAUNCHER_FEATURES:+--features "$LAUNCHER_FEATURES"}
+      - name: Check and package the portable launcher
+        env:
+          BINARY: ${{ matrix.binary }}
+          ASSET: ${{ matrix.asset }}
+          MAC_ARCH: ${{ matrix.mac_arch }}
+        run: |
+          set -euo pipefail
+          launcher="$PWD/$BIN_DIR/$BINARY"
+          version=$("$launcher" --version)
+          [[ "$version" == "sunrise-launcher "* ]]
+          mkdir -p dist out
+          case "$RUNNER_OS" in
+            macOS)
+              python3 -m venv "$RUNNER_TEMP/dmg"
+              "$RUNNER_TEMP/dmg/bin/pip" install --quiet dmgbuild==1.6.5
+              DMGBUILD="$RUNNER_TEMP/dmg/bin/dmgbuild" packaging/macos/package.sh "$launcher" "${version#sunrise-launcher }" out "$MAC_ARCH"
+              ;;
+            Windows|Linux)
+              cp "$launcher" LICENSE dist/
+              bash packaging/copy-notices.sh . dist/LICENSES
+              if [[ "$RUNNER_OS" == Windows ]]; then
+                (cd dist && 7z a "../out/$ASSET" "$BINARY" LICENSE LICENSES)
+              else
+                tar -czf "out/$ASSET" -C dist "$BINARY" LICENSE LICENSES
+              fi
+              ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dev-${{ matrix.commit }}-${{ matrix.name }}
+          path: out/${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Prerelease ${{ matrix.commit }}
+    needs: [plan, build]
+    if: "!cancelled() && needs.plan.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ${{ fromJSON(needs.plan.outputs.commits) }}
+    concurrency:
+      group: dev-launcher-${{ matrix.commit }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dev-${{ matrix.commit }}-*
+          path: out
+          merge-multiple: true
+      - name: Publish the build as a GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ matrix.commit }}
+          ASSETS: ${{ needs.plan.outputs.assets }}
+        run: |
+          set -euo pipefail
+          mapfile -t expected < <(jq -r '.[]' <<< "$ASSETS")
+          files=()
+          for asset in "${expected[@]}"; do
+            if [[ ! -s "out/$asset" ]]; then
+              echo "::error::Missing successful build asset for $COMMIT: $asset"
+              exit 1
+            fi
+            files+=("out/$asset")
+          done
+          sha256sum "${files[@]}" | sed 's|  out/|  |' > out/SHA256SUMS
+          tag="dev-$COMMIT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft == false' | grep -qx true; then
+            echo "Prerelease $tag already exists."
+            exit 0
+          fi
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+              --draft --prerelease --latest=false --title "Launcher dev ${COMMIT:0:12}" \
+              --notes "Preview build for commit $COMMIT on dev. These assets are intended for testing."
+          fi
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}" out/SHA256SUMS
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

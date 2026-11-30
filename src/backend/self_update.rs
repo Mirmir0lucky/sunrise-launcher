@@ -64,9 +64,11 @@ pub(super) fn launcher_asset_running_from(appimage: bool) -> Option<&'static str
     }
 }
 
-/// Development builds and `SUNRISE_LAUNCHER_NO_SELF_UPDATE` never replace themselves.
+/// Development builds, dev-branch prereleases and `SUNRISE_LAUNCHER_NO_SELF_UPDATE` never replace themselves.
 pub fn self_update_allowed() -> bool {
-    !cfg!(debug_assertions) && std::env::var_os("SUNRISE_LAUNCHER_NO_SELF_UPDATE").is_none()
+    !cfg!(debug_assertions)
+        && !option_env!("SUNRISE_LAUNCHER_TAG").is_some_and(|tag| tag.starts_with("dev-"))
+        && std::env::var_os("SUNRISE_LAUNCHER_NO_SELF_UPDATE").is_none()
 }
 
 /// The version in `sunrise-launcher --version`'s output (`sunrise-launcher 0.1.5`).

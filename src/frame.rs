@@ -14,8 +14,8 @@ mod scrolls;
 use controls::copy_key;
 use controls::focus_mark;
 pub(crate) use controls::{
-    button, button_base, button_drawn, c, copy_button, copy_face, focus_ring, input, mix, primary,
-    segmented, Reach,
+    action_edge, button, button_base, button_drawn, c, copy_button, copy_face, focus_ring, input,
+    mix, primary, segmented, Reach,
 };
 pub(crate) use page::{Page, State};
 use scrolls::scroll_to_show;
@@ -72,6 +72,11 @@ impl Launcher {
         self.scale_factor = self.scale;
         self.window_long_side = self.window_width.max(self.window_height);
         let page = self.ui.page;
+        let dawn = sunrise_launcher::themes::DAWN_THEME.id;
+        let website_home = page == Page::Home
+            && self.settings.background.is_none()
+            && self.settings.theme.as_deref().is_none_or(|id| id == dawn)
+            && !self.settings.theme_accents.contains_key(dawn);
         // Tint the frame from the very same decoded picture that will be drawn behind the page.
         // The picture is behind every page, not Home's alone, so leaving Home keeps it.
         let photo = self.home_photo(window, cx);
@@ -80,6 +85,7 @@ impl Launcher {
             &self.theme,
             photo.as_ref(),
             self.panel_opacity_preview(),
+            website_home,
         );
         scrolls_begin();
         // Records start-up and UI frame times, and lets a benchmark window begin once the
@@ -96,7 +102,11 @@ impl Launcher {
             bench.frame(now, gap);
         }
         crate::selectable::begin();
-        crate::tokens::set_roundness(self.corner_roundness());
+        crate::tokens::set_roundness(if website_home {
+            0.
+        } else {
+            self.corner_roundness()
+        });
         // The plates drawn with `glass::backdrop` (the title bar, dialogs' backdrops) take the
         // theme's own plate colour, not the Outline look's default.
         crate::glass::set_panel(self.theme.look.plate);
@@ -350,16 +360,19 @@ impl Launcher {
         frame = frame.children(self.viewer(window, cx));
         frame = frame.children(self.toast_float(titlebar_h));
         self.pictures.free_retired(window);
-        let scenery = self
-            .ui
-            .backdrop
-            .render(&self.settings, &self.theme, photo, window);
+        let scenery = if website_home {
+            div().absolute().inset_0().bg(rgb(palette().background))
+        } else {
+            self.ui
+                .backdrop
+                .render(&self.settings, &self.theme, photo, window)
+        };
         div()
             .relative()
             .size_full()
             .child(scenery)
             .children(
-                (page == Page::Home && self.settings.scenery())
+                (page == Page::Home && !website_home && self.settings.scenery())
                     .then(|| self.ui.home.profile_scrim()),
             )
             .child(frame)

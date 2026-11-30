@@ -68,6 +68,17 @@ impl<T: InteractiveElement + ParentElement + Styled> Reach for T {
     }
 }
 
+/// The hard offset edge used by the website's square buttons.
+pub(crate) fn action_edge(color: u32, offset: f32) -> Vec<gpui::BoxShadow> {
+    vec![gpui::BoxShadow {
+        color: rgb(color).into(),
+        offset: gpui::point(px(offset), px(offset)),
+        blur_radius: px(0.),
+        spread_radius: px(0.),
+        inset: false,
+    }]
+}
+
 pub(crate) fn c(x: u32) -> gpui::Hsla {
     gpui::rgb(x).into()
 }
@@ -293,6 +304,7 @@ pub(crate) fn button_base(
 
 /// Every button's box, without what it says.
 fn button_frame(id: impl Into<ElementId>) -> Stateful<Div> {
+    let p = palette();
     div()
         .id(id)
         .tab_index(0)
@@ -309,6 +321,11 @@ fn button_frame(id: impl Into<ElementId>) -> Stateful<Div> {
         .text_size(px(tokens::LABEL))
         .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
+        .when(p.website_home, |d| {
+            d.bg(rgb(p.card_color))
+                .shadow(action_edge(p.line, 2.))
+                .active(move |s| s.shadow(action_edge(p.line, 0.)))
+        })
         .focus_visible(|s| s.border_color(rgb(palette().focus)))
         .seen()
 }
